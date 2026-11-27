@@ -85,7 +85,7 @@ ipcMain.handle('appearance:choose-wallpaper', async () => {
   return 'data:image/png;base64,'+png.toString('base64');
 });
 ipcMain.handle('appearance:theme', (_event, mode) => {
-  const dark=['mint','night','purple','glass','wallpaper'].includes(mode);
+  const dark=['night','glass','wallpaper'].includes(mode);
   window?.setTitleBarOverlay({color:'#00000000',symbolColor:dark?'#f1f4fa':'#28352d',height:40});
 });
 service.on('changed', snapshot => {
