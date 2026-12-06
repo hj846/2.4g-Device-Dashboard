@@ -7,7 +7,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test *.test.cjs",
-    "build:win": "electron-packager . NEXUS --platform=win32 --arch=x64 --out=../release --overwrite --asar.unpack=**/*.{ps1,node}"
+    "build:win": "node build.cjs",
+    "test:ui": "electron check-showcase.cjs && electron check-custom-artwork.cjs && electron check-line-field.cjs && electron check-tray.cjs && electron check-window.cjs && electron check-wallpaper.cjs"
   },
   "devDependencies": {
     "@electron/packager": "20.3.0",

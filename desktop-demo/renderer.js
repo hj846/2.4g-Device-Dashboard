@@ -34,7 +34,7 @@ function picture(d){
   const colors=window.deviceArtwork.colors(d);
   const choice=colors.find(c=>c.src===deviceColors[colorKey(d)])||colors.find(c=>c.src===official)||colors[0];
   if(failedPictures.has(choice?.src))return genericPicture(d);
-  return {src:choice?.src||official,switchable:colors.length>1,note:(colors.length>1?colorName(choice.color)+' · ':'')+'点击图片上传展示图'};
+  return {src:choice?.src||official,color:choice?.color,switchable:colors.length>1,note:(colors.length>1?colorName(choice.color)+' · ':'')+'点击图片上传展示图'};
  }
  if(/basilisk x hyperspeed/i.test(d.model)&&!failedPictures.has('assets/products/basilisk.png'))return {src:'assets/products/basilisk.png',note:''};
  return genericPicture(d);
@@ -44,7 +44,7 @@ function updateMarkup(container,html){
  const template=document.createElement('template');template.innerHTML=html;
  function patch(parent,next){
   for(let i=0;i<next.childNodes.length;i++){
-   const incoming=next.childNodes[i],current=parent.childNodes[i];
+   const incoming=next.childNodes[i],current=Array.from(parent.childNodes).filter(n=>!n.classList?.contains("line-canvas"))[i];
    if(!current){parent.appendChild(incoming.cloneNode(true));continue}
    if(current.nodeType!==incoming.nodeType||current.nodeName!==incoming.nodeName){current.replaceWith(incoming.cloneNode(true));continue}
    if(current.nodeType===Node.TEXT_NODE){if(current.nodeValue!==incoming.nodeValue)current.nodeValue=incoming.nodeValue;continue}
@@ -54,37 +54,39 @@ function updateMarkup(container,html){
     patch(current,incoming);
    }
   }
-  while(parent.childNodes.length>next.childNodes.length)parent.lastChild.remove();
+  const children=Array.from(parent.childNodes).filter(n=>!n.classList?.contains("line-canvas"));
+  children.slice(next.childNodes.length).forEach(n=>n.remove());
  }
  patch(container,template.content);
 }
-let renderedDevice=null;
+
 const listed=()=>snapshot.devices.filter(d=>(d.connected===true)===(filter==='on'));
+let cardPalettes={};try{cardPalettes=JSON.parse(localStorage.getItem('nexus.cardPalettes')||'{}')}catch{}
 function render(){
  const ds=listed();if(!ds.some(d=>d.id===selected))selected=ds[0]?.id;
- const index=ds.findIndex(d=>d.id===selected),d=ds[index];
- const previousFocus=document.activeElement?.dataset.device;
- const scroll=$('strip').scrollLeft;
- if(d){
- const pic=picture(d),sig=Number.isInteger(d.signal)?['无信号','很弱','偏弱','良好','强'][d.signal]:'未知';
- const heroMarkup='<div class="info '+(d.connected?'':'offline')+'"><div class="identity">'+(icons[d.brandKey]?'<img class="brand-logo" src="'+icons[d.brandKey]+'" alt="">':'')+'<div><p class="brand">'+esc(d.brand)+'</p><h2>'+esc(d.model)+'</h2><p class="kind">'+esc(d.kind)+'</p><div class="status"><i class="dot"></i>'+esc(d.status||'状态待确认')+'</div></div></div><div class="metrics">'+(d.isWired?'':'<div class="metric"><small>电量</small><strong>'+(d.battery==null?'未知':'<span class="battery" style="--level:'+Number(d.battery)+'%"><i></i></span>'+Number(d.battery)+'%')+'</strong></div>')+'<div class="metric"><small>连接方式</small><strong>'+esc(d.connection)+'</strong></div>'+(d.isWired?'':'<div class="metric"><small>信号</small><strong>'+esc(sig)+'</strong></div>')+'</div><p class="updated">最近同步 · '+esc(d.updated||'刚刚')+'</p></div><div class="visual '+(pic.custom?'custom-visual ':'')+(d.brandKey==='LOGITECH'?'logitech-visual ':d.brandKey==='MORKBLADE'?'morkblade-visual ':'')+(!pic.generic&&!pic.custom&&/official|basilisk/.test(pic.src)?(/键盘|keyboard/i.test(d.kind)?'keyboard-stage':/耳机|headset/i.test(d.kind)?'headset-stage':'mouse-stage'):'')+'">'+'<button class="product-switch" type="button" aria-label="'+esc(pic.note)+'" title="'+esc(pic.note)+'">'+'<img class="product" src="'+esc(pic.src)+'" alt="'+esc(d.model)+'">'+'</button>'+(pic.switchable?'<button class="color-switch" type="button">切换配色</button>':'')+'<span class="visual-note">'+esc(pic.note)+'</span></div>';
- if(renderedDevice===d.id)updateMarkup($('hero'),heroMarkup);else $('hero').innerHTML=heroMarkup;
- renderedDevice=d.id;
- }else {renderedDevice=null;updateMarkup($('hero'),'<div class="empty">'+(snapshot.scanning?'正在识别设备…':'当前筛选下没有设备')+'</div>');}
- updateMarkup($('strip'),ds.map(x=>'<button class="tile" data-device="'+esc(x.id)+'" aria-pressed="'+(x.id===selected)+'"><img class="thumb" src="'+picture(x).src+'" alt=""><div><small>'+esc(x.brand)+'</small><b title="'+esc(x.model)+'">'+esc(x.model)+'</b><span class="tile-power">'+(x.isWired?'有线连接':'<span class="battery" aria-hidden="true" style="--level:'+(x.battery==null?0:Math.max(0,Math.min(100,Number(x.battery))))+'%"><i></i></span>'+(x.battery==null?'电量未知':Number(x.battery)+'%'))+'</span></div></button>').join(''));
- $('strip').scrollLeft=scroll;
- $('strip').querySelectorAll('button').forEach(b=>{b.onclick=()=>select(b.dataset.device);if(b.dataset.device===previousFocus)b.focus({preventScroll:true})});
- document.querySelectorAll('.product,.thumb').forEach(img=>{img.onerror=()=>{const source=img.getAttribute('src');if(source.includes('/generic/'))return;failedPictures.add(source);render()}});
+ const index=ds.findIndex(d=>d.id===selected),scroll=$('hero').scrollLeft;
+ const markup=ds.map((d,i)=>{
+  const pic=picture(d),stored=cardPalettes[artworkKey(d)],palette=window.cardColorRules.choices.includes(stored)?stored:['pale','blue','black'][i%3],scheme=window.cardColorRules.resolve(d,pic);
+  const colorStyle=palette==='device'?'--device-bg:'+scheme.background+';--device-line:'+scheme.line+';--device-text:'+scheme.text+';--device-plate:'+scheme.plate:'';
+  const battery=d.isWired?'有线连接':d.battery==null?'电量未知':'<span class="battery" style="--level:'+Number(d.battery)+'%"><i></i></span>'+Number(d.battery)+'%';
+  return '<article class="visual device-card" data-connected="'+String(d.connected===true)+'" data-device="'+esc(d.id)+'" data-palette="'+palette+'" style="'+colorStyle+'" aria-label="'+esc(d.brand+' '+d.model)+'">'+
+   '<header class="card-brand">'+(icons[d.brandKey]?'<img class="brand-logo" src="'+icons[d.brandKey]+'" alt="">':'')+'<span>'+esc(d.brand||d.brandKey)+'</span></header>'+
+   '<button class="product-switch" type="button" aria-label="上传 '+esc(d.model)+' 展示图" title="'+esc(pic.note)+'"><img class="product" src="'+esc(pic.src)+'" alt="'+esc(d.model)+'"></button>'+
+   '<div class="card-caption"><p class="card-kind">'+esc(d.kind)+' · '+esc(d.connected?'已连接':'未连接')+'</p><h2>'+esc(d.model)+'</h2><div class="card-power">'+battery+'</div><p class="card-connection">'+esc(d.connection||'连接方式未知')+'</p><div class="card-actions"><button class="palette-switch" type="button" title="灰黑 → 蓝白 → 黑红 → 设备配色">'+esc(palette==='device'?scheme.source+'配色 · '+scheme.name:'切换卡片配色')+'</button>'+(pic.switchable?'<button class="color-switch" type="button">产品配色</button>':'')+'</div></div></article>';
+ }).join('');
+ updateMarkup($('hero'),markup||'<div class="empty">'+(snapshot.scanning?'正在识别设备…':'当前筛选下没有设备')+'</div>');$('hero').scrollLeft=scroll;
+ document.querySelectorAll('.product').forEach(img=>{img.onerror=()=>{const source=img.getAttribute('src');if(source.includes('/generic/'))return;failedPictures.add(source);render()}});
  $('prev').disabled=index<=0;$('next').disabled=index<0||index>=ds.length-1;
- $('position').textContent=(index<0?'00':String(index+1).padStart(2,'0'))+' / '+String(ds.length).padStart(2,'0');
+ $('position').textContent=ds.length+' 台设备';
  $('scanStatus').textContent=snapshot.error||(snapshot.scanning?'正在更新设备状态…':'本机设备 · 状态随设备上报更新');
 }
-function select(id){selected=id;render();$('strip').querySelector('[aria-pressed=true]')?.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'})}
+function select(id){selected=id;render();Array.from($('hero').querySelectorAll('[data-device]')).find(e=>e.dataset.device===id)?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'nearest',inline:'nearest'})}
 function cycleColor(){
  const d=listed().find(d=>d.id===selected);if(!d)return;
  const colors=window.deviceArtwork.colors(d);if(colors.length<2)return;
  const i=colors.findIndex(c=>c.src===picture(d).src);
  deviceColors[colorKey(d)]=colors[(i+1)%colors.length].src;
+ cardPalettes[artworkKey(d)]='device';try{localStorage.setItem('nexus.cardPalettes',JSON.stringify(cardPalettes))}catch{}
  try{localStorage.setItem('nexus.deviceColors',JSON.stringify(deviceColors))}catch{}
  render();
 }
@@ -95,7 +97,7 @@ async function uploadArtwork(){
  catch(error){$('scanStatus').textContent='展示图上传失败：'+error.message}
  finally{uploading=false}
 }
-$('hero').addEventListener('click',e=>{if(e.target.closest('.color-switch'))cycleColor();else if(e.target.closest('.product-switch'))uploadArtwork()});
+$('hero').addEventListener('click',e=>{const card=e.target.closest('[data-device]');if(!card)return;selected=card.dataset.device;if(e.target.closest('.palette-switch')){const d=listed().find(d=>d.id===selected),choices=window.cardColorRules.choices;cardPalettes[artworkKey(d)]=choices[(choices.indexOf(card.dataset.palette)+1)%choices.length];try{localStorage.setItem('nexus.cardPalettes',JSON.stringify(cardPalettes))}catch{}render()}else if(e.target.closest('.color-switch'))cycleColor();else if(e.target.closest('.product-switch'))uploadArtwork()});
 function move(step){const ds=listed(),i=ds.findIndex(d=>d.id===selected);if(ds[i+step])select(ds[i+step].id)}
 $('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);
 document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
